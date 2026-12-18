@@ -1,4 +1,3 @@
-
 #pragma once
 
 #include <stdint.h>
@@ -11,14 +10,15 @@ extern "C" {
 #endif
 
 // 4-Axis Robotic Arm & Scissor Lift Servo Mapping:
-// S1: Claw (Gripper) - Default GPIO 1
-// S2: Arm            - Default GPIO 38
-// S3: Shoulder       - Default GPIO 39
-// S4: Scissor Lift   - Default GPIO 12
+// S1: Claw (Gripper) - Default GPIO 4 (Safe, unshared GPIO on Header J1)
+// S2: Arm            - Default GPIO 5 (Safe, unshared GPIO on Header J1)
+// S3: Shoulder       - Default GPIO 6 (Safe, unshared GPIO on Header J1)
+// S4: Scissor Lift   - Default GPIO 12 (Header J1)
 #define SERVO_COUNT         4
-#define SERVO_1_PIN_DEFAULT GPIO_NUM_1
-#define SERVO_2_PIN_DEFAULT GPIO_NUM_38
-#define SERVO_3_PIN_DEFAULT GPIO_NUM_39
+// Defaults come from the selected board profile (node_config.cpp): GPIO 4 / 5 / 6 / 12 on both supported boards.
+#define SERVO_1_PIN_DEFAULT GPIO_NUM_4
+#define SERVO_2_PIN_DEFAULT GPIO_NUM_5
+#define SERVO_3_PIN_DEFAULT GPIO_NUM_6
 #define SERVO_4_PIN_DEFAULT GPIO_NUM_12
 
 #define SERVO_1_PIN         SERVO_1_PIN_DEFAULT
@@ -54,7 +54,6 @@ void servo_controller_init(void);
 
 // Angle commands
 void servo_set_angle(int idx, int angle);
-void servo_set_angle_unclamped(int idx, int angle);
 int  servo_get_angle(int idx);
 void servo_set_all(int s1, int s2, int s3, int s4);
 void servo_move_smooth(int s1, int s2, int s3, int s4, int duration_ms);
@@ -63,12 +62,6 @@ void servo_get_all_angles(int *s1, int *s2, int *s3, int *s4);
 // Dynamic Hardware Pin Mapping (Saved to NVS)
 void servo_set_pins(int p1, int p2, int p3, int p4);
 void servo_get_pins(int *p1, int *p2, int *p3, int *p4);
-
-// Claw Gripper specific range & proportional controls (Servo 1)
-void servo_set_claw_percent(int pct);
-int  servo_get_claw_percent(void);
-void servo_set_claw_range(int min_angle, int max_angle);
-void servo_get_claw_range(int *min_angle, int *max_angle);
 
 // Scissor Lift specific range & proportional controls (Servo 4)
 void servo_set_scissor_percent(int pct);

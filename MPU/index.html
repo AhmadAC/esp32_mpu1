@@ -44,6 +44,16 @@
       </div>
     </div>
     <div style="display:flex; align-items:center; gap:6px;">
+      <button id="trim-toggle-btn" type="button" onclick="toggleTrimPanel()" class="trim-toggle-btn" aria-pressed="false" title="Show / hide all trim sliders">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="4" y1="21" x2="4" y2="14"></line><line x1="4" y1="10" x2="4" y2="3"></line>
+          <line x1="12" y1="21" x2="12" y2="12"></line><line x1="12" y1="8" x2="12" y2="3"></line>
+          <line x1="20" y1="21" x2="20" y2="16"></line><line x1="20" y1="12" x2="20" y2="3"></line>
+          <line x1="1" y1="14" x2="7" y2="14"></line><line x1="9" y1="8" x2="15" y2="8"></line>
+          <line x1="17" y1="16" x2="23" y2="16"></line>
+        </svg>
+        <span id="trim-toggle-lbl">Trim</span>
+      </button>
       <span id="backend-badge" style="padding:3px 8px; border-radius:9999px; background:rgba(255,255,255,0.1); font-size:10px; color:rgba(255,255,255,0.6);">Core BLE</span>
     </div>
   </header>
@@ -193,7 +203,7 @@
       </div>
 
       <!-- Scissor End-Stop Trimming -->
-      <div style="border-top:1px solid rgba(255,255,255,0.08); padding-top:8px; display:flex; flex-direction:column; gap:8px;">
+      <div class="trim-only" style="border-top:1px solid rgba(255,255,255,0.08); padding-top:8px; flex-direction:column; gap:8px;">
         <div style="display:flex; justify-content:space-between; align-items:center;">
           <span style="font-size:10.5px; font-weight:700; color:rgba(255,255,255,0.7); text-transform:uppercase;">End-Stop Trimming (Both Ends)</span>
           <span id="trim-sync-badge" class="chip chip-ok">Saved</span>
@@ -233,6 +243,24 @@
           </div>
         </div>
 
+        <!-- Offset trim slider (S4) -->
+        <div class="servo-card trim-end-card">
+          <div style="display:flex; justify-content:space-between; align-items:center; font-size:11px; margin-bottom:4px;">
+            <span style="font-weight:700; color:#fbbf24;">Scissor Offset Trim: <span id="o4-val" style="font-family:monospace; color:#ffffff;">0°</span></span>
+          </div>
+          <input type="range" id="o4-slider" class="offset-slider" min="-45" max="45" value="0"
+                 onpointerdown="onOffsetSliderStart(3)" ontouchstart="onOffsetSliderStart(3)"
+                 oninput="onOffsetSlider(3, this.value)"
+                 onpointerup="onOffsetSliderCommit(3, this.value)" ontouchend="onOffsetSliderCommit(3, this.value)"
+                 onchange="onOffsetSliderCommit(3, this.value)">
+          <div class="servo-btn-row">
+            <button type="button" class="trim-btn" onclick="adjustOffset(3, -5)">-5°</button>
+            <button type="button" class="trim-btn" onclick="adjustOffset(3, -1)">-1°</button>
+            <button type="button" class="trim-btn" onclick="adjustOffset(3, 1)">+1°</button>
+            <button type="button" class="trim-btn" onclick="adjustOffset(3, 5)">+5°</button>
+          </div>
+        </div>
+
         <div style="display:grid; grid-template-columns:1.3fr 1fr; gap:6px; margin-top:2px;">
           <button id="save-scissor-range-btn" type="button" class="touch-btn" onclick="saveScissorRange()" style="background:#10b981; color:white; flex-direction:row;">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -268,7 +296,6 @@
         <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
           <button id="edit-names-btn" type="button" onclick="toggleEditNamesMode()" class="mode-pill edit-pill-btn">Edit</button>
           <button id="auto-idle-btn" type="button" onclick="toggleAutoIdle()" class="mode-pill">Auto-Idle: OFF</button>
-          <button id="offset-mode-btn" type="button" onclick="toggleOffsetMode()" class="mode-pill" style="color:#f59e0b; border-color:#f59e0b;">Trim: OFF</button>
           <button type="button" onclick="requestCalibrationSync()" style="background:none; border:none; color:#38bdf8; font-size:10px; font-weight:700; cursor:pointer;">Fetch</button>
         </div>
       </div>
@@ -283,7 +310,6 @@
           </div>
           <div style="display:flex; align-items:center; gap:6px;">
             <span id="claw-range-badge" class="chip chip-ok" style="padding:2px 7px; font-size:9px;">Range: 0° – 180°</span>
-            <span style="font-size:10px; color:rgba(255,255,255,0.5);">Trim: <span id="o1-val" style="color:#f59e0b; font-family:monospace; font-weight:700;">0°</span></span>
           </div>
         </div>
         <input type="range" id="s1-slider" min="0" max="180" value="90"
@@ -314,8 +340,26 @@
           </button>
         </div>
 
+        <!-- Offset trim slider (S1) -->
+        <div class="trim-only servo-card trim-end-card">
+          <div style="display:flex; justify-content:space-between; align-items:center; font-size:11px; margin-bottom:4px;">
+            <span style="font-weight:700; color:#fbbf24;">Claw Offset Trim: <span id="o1-val" style="font-family:monospace; color:#ffffff;">0°</span></span>
+          </div>
+          <input type="range" id="o1-slider" class="offset-slider" min="-45" max="45" value="0"
+                 onpointerdown="onOffsetSliderStart(0)" ontouchstart="onOffsetSliderStart(0)"
+                 oninput="onOffsetSlider(0, this.value)"
+                 onpointerup="onOffsetSliderCommit(0, this.value)" ontouchend="onOffsetSliderCommit(0, this.value)"
+                 onchange="onOffsetSliderCommit(0, this.value)">
+          <div class="servo-btn-row">
+            <button type="button" class="trim-btn" onclick="adjustOffset(0, -5)">-5°</button>
+            <button type="button" class="trim-btn" onclick="adjustOffset(0, -1)">-1°</button>
+            <button type="button" class="trim-btn" onclick="adjustOffset(0, 1)">+1°</button>
+            <button type="button" class="trim-btn" onclick="adjustOffset(0, 5)">+5°</button>
+          </div>
+        </div>
+
         <!-- Claw End-Stop Trimming (Both Sides) -->
-        <div style="border-top:1px solid rgba(255,255,255,0.08); padding-top:8px; margin-top:4px; display:flex; flex-direction:column; gap:8px;">
+        <div class="trim-only" style="border-top:1px solid rgba(255,255,255,0.08); padding-top:8px; margin-top:4px; flex-direction:column; gap:8px;">
           <div style="display:flex; justify-content:space-between; align-items:center;">
             <span style="font-size:10px; font-weight:700; color:#38bdf8; text-transform:uppercase;">Claw End-Stop Trimming (Both Sides)</span>
             <span id="claw-trim-sync-badge" class="chip chip-ok">Saved</span>
@@ -382,7 +426,6 @@
             <span id="s2-pin-label" class="pin-badge">GP38</span>
             <span id="s2-state-badge" class="pin-badge" style="background:rgba(148,163,184,0.15); color:#94a3b8; border-color:rgba(148,163,184,0.3);">IDLE</span>
           </div>
-          <span style="font-size:10px; color:rgba(255,255,255,0.5);">Trim: <span id="o2-val" style="color:#f59e0b; font-family:monospace; font-weight:700;">0°</span></span>
         </div>
         <input type="range" id="s2-slider" min="0" max="180" value="90"
                onpointerdown="onSliderStart(1)" ontouchstart="onSliderStart(1)"
@@ -395,6 +438,24 @@
           <button type="button" class="trim-btn" id="s2-btn-c" onclick="servoStepAction(1, 1, -5)">+1°</button>
           <button type="button" class="trim-btn" id="s2-btn-d" onclick="servoStepAction(1, 10, 5)">+10°</button>
         </div>
+
+        <!-- Offset trim slider (S2) -->
+        <div class="trim-only servo-card trim-end-card">
+          <div style="display:flex; justify-content:space-between; align-items:center; font-size:11px; margin-bottom:4px;">
+            <span style="font-weight:700; color:#fbbf24;">Arm Offset Trim: <span id="o2-val" style="font-family:monospace; color:#ffffff;">0°</span></span>
+          </div>
+          <input type="range" id="o2-slider" class="offset-slider" min="-45" max="45" value="0"
+                 onpointerdown="onOffsetSliderStart(1)" ontouchstart="onOffsetSliderStart(1)"
+                 oninput="onOffsetSlider(1, this.value)"
+                 onpointerup="onOffsetSliderCommit(1, this.value)" ontouchend="onOffsetSliderCommit(1, this.value)"
+                 onchange="onOffsetSliderCommit(1, this.value)">
+          <div class="servo-btn-row">
+            <button type="button" class="trim-btn" onclick="adjustOffset(1, -5)">-5°</button>
+            <button type="button" class="trim-btn" onclick="adjustOffset(1, -1)">-1°</button>
+            <button type="button" class="trim-btn" onclick="adjustOffset(1, 1)">+1°</button>
+            <button type="button" class="trim-btn" onclick="adjustOffset(1, 5)">+5°</button>
+          </div>
+        </div>
       </div>
 
       <!-- Servo 3 (Shoulder) -->
@@ -405,7 +466,6 @@
             <span id="s3-pin-label" class="pin-badge">GP39</span>
             <span id="s3-state-badge" class="pin-badge" style="background:rgba(148,163,184,0.15); color:#94a3b8; border-color:rgba(148,163,184,0.3);">IDLE</span>
           </div>
-          <span style="font-size:10px; color:rgba(255,255,255,0.5);">Trim: <span id="o3-val" style="color:#f59e0b; font-family:monospace; font-weight:700;">0°</span></span>
         </div>
         <input type="range" id="s3-slider" min="0" max="180" value="90"
                onpointerdown="onSliderStart(2)" ontouchstart="onSliderStart(2)"
@@ -418,9 +478,27 @@
           <button type="button" class="trim-btn" id="s3-btn-c" onclick="servoStepAction(2, 1, -5)">+1°</button>
           <button type="button" class="trim-btn" id="s3-btn-d" onclick="servoStepAction(2, 10, 5)">+10°</button>
         </div>
+
+        <!-- Offset trim slider (S3) -->
+        <div class="trim-only servo-card trim-end-card">
+          <div style="display:flex; justify-content:space-between; align-items:center; font-size:11px; margin-bottom:4px;">
+            <span style="font-weight:700; color:#fbbf24;">Shoulder Offset Trim: <span id="o3-val" style="font-family:monospace; color:#ffffff;">0°</span></span>
+          </div>
+          <input type="range" id="o3-slider" class="offset-slider" min="-45" max="45" value="0"
+                 onpointerdown="onOffsetSliderStart(2)" ontouchstart="onOffsetSliderStart(2)"
+                 oninput="onOffsetSlider(2, this.value)"
+                 onpointerup="onOffsetSliderCommit(2, this.value)" ontouchend="onOffsetSliderCommit(2, this.value)"
+                 onchange="onOffsetSliderCommit(2, this.value)">
+          <div class="servo-btn-row">
+            <button type="button" class="trim-btn" onclick="adjustOffset(2, -5)">-5°</button>
+            <button type="button" class="trim-btn" onclick="adjustOffset(2, -1)">-1°</button>
+            <button type="button" class="trim-btn" onclick="adjustOffset(2, 1)">+1°</button>
+            <button type="button" class="trim-btn" onclick="adjustOffset(2, 5)">+5°</button>
+          </div>
+        </div>
       </div>
 
-      <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-top:2px;">
+      <div class="trim-only trim-only-grid" style="display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-top:2px;">
         <button id="save-cal-btn" type="button" class="touch-btn" onclick="saveCalibrationOffsets()" style="background:#10b981; color:white; flex-direction:row;">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path>
@@ -437,6 +515,35 @@
           <span>Center All (90°)</span>
         </button>
       </div>
+    </div>
+
+    <!-- Node Setup: one firmware image, role + board are chosen here -->
+    <div class="glass-panel panel" style="border-color:rgba(56,189,248,0.4);">
+      <div class="panel-head">
+        <span class="panel-title">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="4" y="4" width="16" height="16" rx="2"></rect><rect x="9" y="9" width="6" height="6"></rect>
+            <line x1="9" y1="1" x2="9" y2="4"></line><line x1="15" y1="1" x2="15" y2="4"></line>
+            <line x1="9" y1="20" x2="9" y2="23"></line><line x1="15" y1="20" x2="15" y2="23"></line>
+          </svg>
+          Node Setup (one firmware for all)
+        </span>
+        <span id="node-badge" class="chip chip-warn">Unknown</span>
+      </div>
+
+      <div style="font-size:10px; color:rgba(255,255,255,0.6); text-transform:uppercase; font-weight:700;">Role of this board</div>
+      <div class="seg">
+        <button type="button" id="node-role-receiver" class="seg-btn" onclick="setNodeRole('receiver')">Arm Receiver</button>
+        <button type="button" id="node-role-sender" class="seg-btn" onclick="setNodeRole('sender')">MPU Sender</button>
+      </div>
+
+      <div style="font-size:10px; color:rgba(255,255,255,0.6); text-transform:uppercase; font-weight:700;">Board model</div>
+      <div class="seg">
+        <button type="button" id="node-board-yd" class="seg-btn" onclick="setNodeBoard('yd')">YD-ESP32-S3 DevKitC</button>
+        <button type="button" id="node-board-zero" class="seg-btn" onclick="setNodeBoard('zero')">ESP32-S3-Zero</button>
+      </div>
+
+      <div id="node-hint" class="cal-hint">Flash the same firmware to every board, then pick its role and model here. A change is saved in the board&rsquo;s flash and the board reboots; reconnect afterwards.</div>
     </div>
 
     <!-- Hardware GPIO Pin Assignment -->
@@ -699,6 +806,7 @@
   <script src="actions.js"></script>
   <script src="scene3d.js"></script>
   <script src="imu.js"></script>
+  <script src="node.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

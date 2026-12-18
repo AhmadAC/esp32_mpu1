@@ -4,6 +4,7 @@
 #include "command_processor.h"
 #include "console_serial.h"
 #include "mpu_control.h"
+#include "node_config.h"
 
 #include <string.h>
 #include <stdio.h>
@@ -43,7 +44,6 @@ static QueueHandle_t s_espnow_rx_queue = NULL;
 static int  s_cached_s1 = 90, s_cached_s2 = 90, s_cached_s3 = 90, s_cached_s4 = 90;
 static int  s_cached_o1 = 0,  s_cached_o2 = 0,  s_cached_o3 = 0,  s_cached_o4 = 0;
 static int  s_cached_smin = 0, s_cached_smax = 180;
-static int  s_cached_cmin = 0, s_cached_cmax = 180;
 static bool s_cached_e1 = false, s_cached_e2 = false, s_cached_e3 = false, s_cached_e4 = false;
 static bool s_cached_idle = false, s_cached_run = false, s_cached_loop = false;
 static int  s_cached_slot = 0;
@@ -201,13 +201,6 @@ static void process_incoming_packet(const espnow_rx_item_t *item) {
             s_cached_o4 = pkt->payload.status.o4;
             s_cached_smin = pkt->payload.status.smin;
             s_cached_smax = pkt->payload.status.smax;
-            if (pkt->payload.status.cmax > pkt->payload.status.cmin && pkt->payload.status.cmax <= 180) {
-                s_cached_cmin = pkt->payload.status.cmin;
-                s_cached_cmax = pkt->payload.status.cmax;
-            } else {
-                s_cached_cmin = 0;
-                s_cached_cmax = 180;
-            }
             s_cached_e1 = (pkt->payload.status.en_mask & 1) != 0;
             s_cached_e2 = (pkt->payload.status.en_mask & 2) != 0;
             s_cached_e3 = (pkt->payload.status.en_mask & 4) != 0;
@@ -219,13 +212,12 @@ static void process_incoming_packet(const espnow_rx_item_t *item) {
             s_has_cached_status = true;
             portEXIT_CRITICAL(&s_mux);
 
-            char status_line[256];
+            char status_line[216];
             snprintf(status_line, sizeof(status_line),
-                     "STATUS:s1=%d,s2=%d,s3=%d,s4=%d,o1=%d,o2=%d,o3=%d,o4=%d,min=%d,max=%d,cmin=%d,cmax=%d,en1=%d,en2=%d,en3=%d,en4=%d,idle=%d,run=%d,act=%d,loop=%d,bo=0,mpuc=%d,mpuok=1\n",
+                     "STATUS:s1=%d,s2=%d,s3=%d,s4=%d,o1=%d,o2=%d,o3=%d,o4=%d,min=%d,max=%d,en1=%d,en2=%d,en3=%d,en4=%d,idle=%d,run=%d,act=%d,loop=%d,bo=0,mpuc=%d,mpuok=1\n",
                      s_cached_s1, s_cached_s2, s_cached_s3, s_cached_s4,
                      s_cached_o1, s_cached_o2, s_cached_o3, s_cached_o4,
                      s_cached_smin, s_cached_smax,
-                     s_cached_cmin, s_cached_cmax,
                      s_cached_e1 ? 1 : 0, s_cached_e2 ? 1 : 0,
                      s_cached_e3 ? 1 : 0, s_cached_e4 ? 1 : 0,
                      s_cached_idle ? 1 : 0, s_cached_run ? 1 : 0,
@@ -238,6 +230,104 @@ static void process_incoming_packet(const espnow_rx_item_t *item) {
 
     default:
         break;
+    }
+}
+
+
+// ---------------------------------------------------------------------------------------------------------------
+// Watch bridge (Receiver role): the ESP32-S3 smartwatch "Arm" app talks plain-text commands to the arm over ESP-NOW,
+// the same command language as the BLE app. Frame: { 'W','A', type, seq, channel, len, data[len] }
+//   type 1 DISCOVER (broadcast, any channel)  -> we answer with a REPLY "HELLO:arm" + STATUS
+//   type 2 CMD      (unicast / broadcast)     -> command_process(text); every reply line goes back as REPLY frames
+//   type 3 REPLY    (us -> watch)
+// ---------------------------------------------------------------------------------------------------------------
+#define WATCH_HDR  6
+#define WATCH_MAX  200
+typedef struct __attribute__((packed)) {
+    uint8_t magic[2];
+    uint8_t type, seq, channel, len;
+    char    data[WATCH_MAX];
+} watch_frame_t;
+
+typedef struct {
+    uint8_t mac[6];
+    uint8_t type;
+    char    text[WATCH_MAX + 1];
+} watch_rx_item_t;
+
+static QueueHandle_t s_watch_queue = NULL;
+static uint8_t s_watch_seq = 0;
+static uint8_t s_watch_mac[6];
+static char    s_watch_reply[480];
+static size_t  s_watch_reply_len = 0;
+
+static void watch_enqueue(const uint8_t *mac, const uint8_t *data, int len) {
+    if (!s_watch_queue || len < WATCH_HDR || data[0] != 'W' || data[1] != 'A') return;
+    int n = data[5];
+    if (n > WATCH_MAX || WATCH_HDR + n != len) return;
+    if (data[2] != 1 && data[2] != 2) return;
+    watch_rx_item_t it;
+    memcpy(it.mac, mac, 6);
+    it.type = data[2];
+    memcpy(it.text, data + WATCH_HDR, n);
+    it.text[n] = 0;
+    xQueueSend(s_watch_queue, &it, 0);
+}
+
+static void watch_send_reply_text(const uint8_t *mac, const char *text, size_t total) {
+    if (!add_or_update_peer(mac)) return;
+    uint8_t ch = 0; wifi_second_chan_t sc;
+    esp_wifi_get_channel(&ch, &sc);
+    size_t pos = 0;
+    while (pos < total) {                                   // split on line boundaries, <= WATCH_MAX bytes per frame
+        size_t end = pos + WATCH_MAX;
+        if (end >= total) end = total;
+        else {
+            size_t k = end;
+            while (k > pos && text[k - 1] != '\n') k--;
+            if (k > pos) end = k;
+        }
+        watch_frame_t f;
+        f.magic[0] = 'W'; f.magic[1] = 'A'; f.type = 3; f.seq = s_watch_seq++; f.channel = ch;
+        f.len = (uint8_t)(end - pos);
+        memcpy(f.data, text + pos, f.len);
+        esp_now_send(mac, (const uint8_t *)&f, WATCH_HDR + f.len);
+        pos = end;
+    }
+}
+
+static void watch_collect(const char *line) {               // command_process() print callback
+    if (!line) return;
+    size_t n = strlen(line);
+    if (s_watch_reply_len + n >= sizeof(s_watch_reply)) return;
+    memcpy(s_watch_reply + s_watch_reply_len, line, n);
+    s_watch_reply_len += n;
+    s_watch_reply[s_watch_reply_len] = 0;
+}
+
+static void watch_task(void *arg) {
+    (void)arg;
+    watch_rx_item_t it;
+    while (1) {
+        if (xQueueReceive(s_watch_queue, &it, portMAX_DELAY) != pdTRUE) continue;
+        memcpy(s_watch_mac, it.mac, 6);
+        s_watch_reply_len = 0;
+        s_watch_reply[0] = 0;
+        if (it.type == 1) {                                  // DISCOVER
+            watch_collect("HELLO:arm\n");
+            char st[300];
+            size_t n = command_build_status(st, sizeof(st));
+            if (n > 0) watch_collect(st);
+        } else {
+            for (char *p = it.text; *p; ) {                  // one or more lines per frame
+                char *nl = strchr(p, '\n');
+                if (nl) *nl = 0;
+                if (*p) command_process(p, watch_collect);
+                if (!nl) break;
+                p = nl + 1;
+            }
+        }
+        if (s_watch_reply_len > 0) watch_send_reply_text(s_watch_mac, s_watch_reply, s_watch_reply_len);
     }
 }
 
@@ -254,6 +344,7 @@ static void espnow_rx_task(void *pvParameters) {
 
 #if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 1, 0)
 static void espnow_recv_cb(const esp_now_recv_info_t *info, const uint8_t *data, int len) {
+    if (info && data && len >= WATCH_HDR && data[0] == 'W' && data[1] == 'A') { watch_enqueue(info->src_addr, data, len); return; }
     if (!info || !data || len < (int)sizeof(espnow_packet_t) || s_espnow_rx_queue == NULL) return;
     espnow_rx_item_t item;
     memcpy(item.src_mac, info->src_addr, 6);
@@ -265,6 +356,7 @@ static void espnow_recv_cb(const esp_now_recv_info_t *info, const uint8_t *data,
 }
 #else
 static void espnow_recv_cb(const uint8_t *mac_addr, const uint8_t *data, int len) {
+    if (mac_addr && data && len >= WATCH_HDR && data[0] == 'W' && data[1] == 'A') { watch_enqueue(mac_addr, data, len); return; }
     if (!mac_addr || !data || len < (int)sizeof(espnow_packet_t) || s_espnow_rx_queue == NULL) return;
     espnow_rx_item_t item;
     memcpy(item.src_mac, mac_addr, 6);
@@ -312,14 +404,12 @@ static void espnow_sync_task(void *pvParameters) {
                     int s1 = 90, s2 = 90, s3 = 90, s4 = 90;
                     int o1 = 0,  o2 = 0,  o3 = 0,  o4 = 0;
                     int smin = 0, smax = 180;
-                    int cmin = 0, cmax = 180;
                     bool e1 = false, e2 = false, e3 = false, e4 = false;
 
                     servo_get_all_angles(&s1, &s2, &s3, &s4);
                     servo_get_all_offsets(&o1, &o2, &o3, &o4);
                     servo_get_all_enabled(&e1, &e2, &e3, &e4);
                     servo_get_scissor_range(&smin, &smax);
-                    servo_get_claw_range(&cmin, &cmax);
 
                     uint8_t en_mask = (e1 ? 1 : 0) | (e2 ? 2 : 0) | (e3 ? 4 : 0) | (e4 ? 8 : 0);
                     uint8_t flags = (servo_get_auto_idle() ? 1 : 0) |
@@ -330,7 +420,6 @@ static void espnow_sync_task(void *pvParameters) {
                     espnow_sync_send_status((uint8_t)s1, (uint8_t)s2, (uint8_t)s3, (uint8_t)s4,
                                             (int8_t)o1, (int8_t)o2, (int8_t)o3, (int8_t)o4,
                                             (uint8_t)smin, (uint8_t)smax,
-                                            (uint8_t)cmin, (uint8_t)cmax,
                                             en_mask, flags, slot);
                 } else {
                     espnow_packet_t hb = {};
@@ -394,6 +483,10 @@ void espnow_sync_init(espnow_role_t role) {
 
     add_or_update_peer(BCAST_MAC);
 
+    if (role == ESPNOW_ROLE_RECEIVER) {                       // smartwatch bridge only on the arm
+        s_watch_queue = xQueueCreate(6, sizeof(watch_rx_item_t));
+        xTaskCreatePinnedToCore(watch_task, "watch_bridge", 6144, NULL, 4, NULL, 1);
+    }
     xTaskCreatePinnedToCore(espnow_rx_task, "espnow_rx_task", 6144, NULL, 5, NULL, 1);
     xTaskCreatePinnedToCore(espnow_sync_task, "espnow_task", 4096, NULL, 4, NULL, 1);
 
@@ -461,7 +554,6 @@ bool espnow_sync_send_reply(const char *reply_str) {
 bool espnow_sync_send_status(uint8_t s1, uint8_t s2, uint8_t s3, uint8_t s4,
                              int8_t o1, int8_t o2, int8_t o3, int8_t o4,
                              uint8_t smin, uint8_t smax,
-                             uint8_t cmin, uint8_t cmax,
                              uint8_t en_mask, uint8_t flags, uint8_t active_slot) {
     if (!s_is_paired) return false;
 
@@ -477,8 +569,6 @@ bool espnow_sync_send_status(uint8_t s1, uint8_t s2, uint8_t s3, uint8_t s4,
     pkt.payload.status.o4 = o4;
     pkt.payload.status.smin = smin;
     pkt.payload.status.smax = smax;
-    pkt.payload.status.cmin = cmin;
-    pkt.payload.status.cmax = cmax;
     pkt.payload.status.en_mask = en_mask;
     pkt.payload.status.flags = flags;
     pkt.payload.status.active_slot = active_slot;
@@ -523,21 +613,6 @@ bool espnow_sync_get_cached_arm_status(int *s1, int *s2, int *s3, int *s4,
     if (run)  *run  = s_cached_run;
     if (loop) *loop = s_cached_loop;
     if (slot) *slot = s_cached_slot;
-    portEXIT_CRITICAL(&s_mux);
-
-    return true;
-}
-
-bool espnow_sync_get_cached_claw_range(int *cmin, int *cmax) {
-    if (!s_has_cached_status) {
-        if (cmin) *cmin = 0;
-        if (cmax) *cmax = 180;
-        return false;
-    }
-
-    portENTER_CRITICAL(&s_mux);
-    if (cmin) *cmin = s_cached_cmin;
-    if (cmax) *cmax = s_cached_cmax;
     portEXIT_CRITICAL(&s_mux);
 
     return true;

@@ -36,10 +36,10 @@ static void console_read_task(void *pvParameter) {
     vTaskDelay(pdMS_TO_TICKS(400));
 
     char banner[600];
-#if NODE_IS_SENDER
+if (NODE_IS_SENDER) {
     snprintf(banner, sizeof(banner),
         "\n==================================================\n"
-        "   YD-ESP32-S3 Wireless Node [%s]\n"
+        "   Wireless Node [%s]\n"
         "   Hardware: MPU-6050 (SDA GPIO 8 | SCL GPIO 9)\n"
         "   Wireless Mesh: ESP-NOW Auto-Discovery Channel 1\n"
         "   App Interface: BLE NUS ('%s')\n"
@@ -49,11 +49,11 @@ static void console_read_task(void *pvParameter) {
         "==================================================\n"
         "REPL> ",
         NODE_ROLE_NAME, BLE_DEVICE_NAME);
-#else
+} else {
     snprintf(banner, sizeof(banner),
         "\n==================================================\n"
         "   YD-ESP32-S3 Wireless Node [%s]\n"
-        "   Hardware: 3 MP90S Servos (Claw GP1, Arm GP38, Shoulder GP39)\n"
+        "   Hardware: Servos (Claw GP4, Arm GP5, Shoulder GP6, Scissor GP12)\n"
         "   Wireless Mesh: ESP-NOW Auto-Discovery Channel 1\n"
         "   App Interface: BLE NUS ('%s')\n"
         "==================================================\n"
@@ -62,7 +62,7 @@ static void console_read_task(void *pvParameter) {
         "==================================================\n"
         "REPL> ",
         NODE_ROLE_NAME, BLE_DEVICE_NAME);
-#endif
+}
 
     console_print(banner);
 

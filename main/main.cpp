@@ -17,8 +17,7 @@
 
 static const char *TAG = "APP_MAIN";
 
-#if NODE_IS_RECEIVER
-// Forward command replies back over ESP-NOW to MPU Sender and local BLE
+// Receiver role: forward command replies back over ESP-NOW to the MPU Sender and to the local BLE client
 static void on_espnow_command_reply(const char *reply) {
     if (reply && strlen(reply) > 0) {
         espnow_sync_send_reply(reply);
@@ -29,27 +28,29 @@ static void on_espnow_command_reply(const char *reply) {
 static void on_espnow_command(const char *cmd_str) {
     command_process(cmd_str, on_espnow_command_reply);
 }
-#endif
 
 extern "C" void app_main(void) {
     esp_log_level_set("NimBLE", ESP_LOG_WARN);
     esp_log_level_set("wifi", ESP_LOG_WARN);
 
-#if NODE_IS_RECEIVER
-    // Clamp physical servo signal pins LOW immediately: Claw(GP1), Arm(GP38), Shoulder(GP39), Scissor(GP12)
-    const gpio_num_t servo_pins[SERVO_COUNT] = {
-        SERVO_1_PIN_DEFAULT,
-        SERVO_2_PIN_DEFAULT,
-        SERVO_3_PIN_DEFAULT,
-        SERVO_4_PIN_DEFAULT
-    };
-    for (int i = 0; i < SERVO_COUNT; i++) {
-        gpio_reset_pin(servo_pins[i]);
-        gpio_set_direction(servo_pins[i], GPIO_MODE_OUTPUT);
-        gpio_set_level(servo_pins[i], 0);
-        gpio_pulldown_en(servo_pins[i]);
+    // 0. Flash storage (NVS) first: the node role and the board model are stored there.
+    esp_err_t ret = nvs_flash_init();
+    if (ret == ESP_ERR_NVS_NO_FREE_PAGES || ret == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+        ESP_ERROR_CHECK(nvs_flash_erase());
+        ret = nvs_flash_init();
     }
-#endif
+    ESP_ERROR_CHECK(ret);
+    node_config_init();
+
+    if (NODE_IS_RECEIVER) {
+        // Hold the default servo signal pins low from the very start (Claw, Arm, Shoulder, Scissor of the board profile)
+        for (int i = 0; i < SERVO_COUNT; i++) {
+            gpio_num_t pin = (gpio_num_t)node_board_profile()->servo_pin[i];
+            gpio_reset_pin(pin);
+            gpio_set_direction(pin, GPIO_MODE_OUTPUT);
+            gpio_set_level(pin, 0);
+        }
+    }
 
     vTaskDelay(pdMS_TO_TICKS(350));
 
@@ -58,15 +59,7 @@ extern "C" void app_main(void) {
         ESP_LOGW(TAG, "WARNING: Previous reset was caused by BROWNOUT (battery sag under load)!");
     }
 
-    ESP_LOGI(TAG, "Booting YD-ESP32-S3 Node [%s] (Reset Reason: %d)...", NODE_ROLE_NAME, (int)rst);
-
-    // 1. Flash Storage (NVS)
-    esp_err_t ret = nvs_flash_init();
-    if (ret == ESP_ERR_NVS_NO_FREE_PAGES || ret == ESP_ERR_NVS_NEW_VERSION_FOUND) {
-        ESP_ERROR_CHECK(nvs_flash_erase());
-        ret = nvs_flash_init();
-    }
-    ESP_ERROR_CHECK(ret);
+    ESP_LOGI(TAG, "Booting %s node [%s] (Reset Reason: %d)...", node_board_profile()->name, NODE_ROLE_NAME, (int)rst);
 
     // 2. Command Processor Subsystem
     command_processor_init();
@@ -74,16 +67,14 @@ extern "C" void app_main(void) {
     // 3. Bluetooth Low Energy Service
     ble_server_init(command_on_ble_received);
 
-#if NODE_IS_RECEIVER
-    // 4. Arm Receiver: 4-Servo LEDC PWM Controller (Claw GP1, Arm GP38, Shoulder GP39, Scissor Lift GP12)
+    if (NODE_IS_RECEIVER) {
+    // 4. Arm Receiver: 4-Servo LEDC PWM Controller (pins from the board profile, default GP4 / GP5 / GP6 / GP12)
     servo_controller_init();
 
     // 5. Arm Receiver: ESP-NOW Auto-Sync Receiver
     espnow_sync_init(ESPNOW_ROLE_RECEIVER);
     espnow_sync_register_cmd_handler(on_espnow_command);
-#endif
-
-#if NODE_IS_SENDER
+    } else {
     // 4. MPU Sender: MPU-6050 IMU on I2C (SDA GP8, SCL GP9)
     imu_init();
 
@@ -92,7 +83,7 @@ extern "C" void app_main(void) {
 
     // 6. MPU Sender: ESP-NOW Auto-Sync Master
     espnow_sync_init(ESPNOW_ROLE_SENDER);
-#endif
+    }
 
     // 7. USB-Serial / JTAG Console
     console_serial_init();

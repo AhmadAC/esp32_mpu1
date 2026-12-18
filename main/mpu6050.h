@@ -3,6 +3,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "driver/gpio.h"
+#include "node_config.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -16,8 +17,8 @@ extern "C" {
 //   AD0 -> GND (address 0x68) or 3.3V (address 0x69)
 //   INT -> not connected
 
-#define MPU6050_SDA_PIN          GPIO_NUM_8
-#define MPU6050_SCL_PIN          GPIO_NUM_9
+#define MPU6050_SDA_PIN          ((gpio_num_t)node_board_profile()->i2c_sda)   // GPIO 8 on both boards
+#define MPU6050_SCL_PIN          ((gpio_num_t)node_board_profile()->i2c_scl)   // GPIO 9 on both boards
 #define MPU6050_I2C_FREQ_HZ      400000
 
 #define MPU6050_ADDR_LOW         0x68

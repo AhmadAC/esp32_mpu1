@@ -25,7 +25,7 @@ let servoEnabled = [false, false, false, false];
 let autoIdleEnabled = false;
 let servoNames = [...DEFAULT_SERVO_NAMES];
 let buttonLabels = { ...DEFAULT_BUTTON_LABELS };
-let isOffsetMode = false;
+let isTrimVisible = false;
 let isEditNamesMode = false;
 let pendingRenameTarget = null; // { kind: "servo" | "button", key: number | string }
 
@@ -402,28 +402,13 @@ function updateAllServoUI() {
     const btnC = document.getElementById(`s${n}-btn-c`);
     const btnD = document.getElementById(`s${n}-btn-d`);
 
-    if (isOffsetMode) {
-      if (sl) {
-        sl.classList.add("offset-slider");
-        sl.min = "-45";
-        sl.max = "45";
-        sl.value = servoOffsets[i];
-      }
-      if (hdr) {
-        hdr.innerHTML = `${escapeHtml(servoNames[i])} Trim: <span id="s${n}-val" style="color:#f59e0b; font-family:monospace; font-weight:700;">${servoOffsets[i] > 0 ? "+" : ""}${servoOffsets[i]}°</span>`;
-      }
-      if (btnA) btnA.innerText = "-1 Trim";
-      if (btnB) btnB.innerText = "+1 Trim";
-      if (btnC) btnC.innerText = "-5°";
-      if (btnD) btnD.innerText = "+5°";
-    } else {
+    {
       const minBound = (i === 0) ? clawMin : 0;
       const maxBound = (i === 0) ? clawMax : 180;
       if (i === 0) {
         servoAngles[0] = Math.max(minBound, Math.min(maxBound, servoAngles[0]));
       }
       if (sl) {
-        sl.classList.remove("offset-slider");
         sl.min = String(minBound);
         sl.max = String(maxBound);
         sl.value = servoAngles[i];
@@ -436,7 +421,15 @@ function updateAllServoUI() {
       if (btnC) btnC.innerText = "+1°";
       if (btnD) btnD.innerText = "+10°";
     }
+
+    const osl = document.getElementById(`o${n}-slider`);
+    if (osl && !isDraggingOffset[i]) osl.value = servoOffsets[i];
   }
+
+  const o4sl = document.getElementById("o4-slider");
+  if (o4sl && !isDraggingOffset[3]) o4sl.value = servoOffsets[3];
+  const o4val = document.getElementById("o4-val");
+  if (o4val) o4val.innerText = fmtOffset(servoOffsets[3]);
 
   updateQuickButtonsLabels();
   updateClawTrimUI();
@@ -445,23 +438,61 @@ function updateAllServoUI() {
   updatePinDisplay();
 }
 
-function toggleOffsetMode() {
-  isOffsetMode = !isOffsetMode;
-  const btn = document.getElementById("offset-mode-btn");
+function fmtOffset(v) {
+  return `${v > 0 ? "+" : ""}${v}°`;
+}
+
+// Global Trim button (top of the app): shows / hides every trim slider
+function setTrimVisible(visible) {
+  isTrimVisible = !!visible;
+  document.body.classList.toggle("trim-visible", isTrimVisible);
+  const btn = document.getElementById("trim-toggle-btn");
   if (btn) {
-    if (isOffsetMode) {
-      btn.innerText = "Trim: ON";
-      btn.style.background = "#f59e0b";
-      btn.style.color = "#000000";
-      showToast("Calibration Trim Mode Active", "warn");
-    } else {
-      btn.innerText = "Trim: OFF";
-      btn.style.background = "#1e293b";
-      btn.style.color = "#f59e0b";
-      showToast("Servo Angle Mode Active", "info");
-    }
+    btn.classList.toggle("active", isTrimVisible);
+    btn.setAttribute("aria-pressed", isTrimVisible ? "true" : "false");
+    const lbl = document.getElementById("trim-toggle-lbl");
+    if (lbl) lbl.innerText = isTrimVisible ? "Trim: ON" : "Trim";
   }
-  updateAllServoUI();
+  if (isTrimVisible) updateAllServoUI();
+}
+
+function toggleTrimPanel() {
+  setTrimVisible(!isTrimVisible);
+  showToast(isTrimVisible ? "Trim sliders shown" : "Trim sliders hidden", isTrimVisible ? "warn" : "info");
+}
+
+// Offset (calibration trim) slider handlers for each motor (idx 0..3)
+const isDraggingOffset = [false, false, false, false];
+
+function onOffsetSliderStart(idx) {
+  isDraggingOffset[idx] = true;
+  lastSliderEditMs[idx] = Date.now();
+}
+
+function onOffsetSlider(idx, val) {
+  const parsed = parseInt(val, 10);
+  if (isNaN(parsed)) return;
+  const n = idx + 1;
+  lastSliderEditMs[idx] = Date.now();
+  servoEnabled[idx] = true;
+  updateServoStateBadges();
+  servoOffsets[idx] = parsed;
+  const offEl = document.getElementById(`o${n}-val`);
+  if (offEl) offEl.innerText = fmtOffset(parsed);
+  pendingServoCmds[`o${n}`] = `offset s${n} ${parsed}`;
+  triggerThrottledSend();
+}
+
+function onOffsetSliderCommit(idx, val) {
+  isDraggingOffset[idx] = false;
+  lastSliderEditMs[idx] = Date.now();
+  const parsed = parseInt(val, 10);
+  if (isNaN(parsed)) return;
+  const n = idx + 1;
+  delete pendingServoCmds[`o${n}`];
+  servoOffsets[idx] = parsed;
+  sendCommand(`offset s${n} ${parsed}`);
+  try { localStorage.setItem("arm_servo_offsets_v3", JSON.stringify(servoOffsets)); } catch (e) {}
 }
 
 function toggleAutoIdle() {
@@ -502,15 +533,7 @@ function onServoSlider(idx, val) {
   servoEnabled[idx] = true;
   updateServoStateBadges();
 
-  if (isOffsetMode) {
-    servoOffsets[idx] = parsed;
-    const offEl = document.getElementById(`o${n}-val`);
-    if (offEl) offEl.innerText = `${parsed > 0 ? "+" : ""}${parsed}°`;
-    const valEl = document.getElementById(`s${n}-val`);
-    if (valEl) valEl.innerText = `${parsed > 0 ? "+" : ""}${parsed}°`;
-    pendingServoCmds[`o${n}`] = `offset s${n} ${parsed}`;
-    try { localStorage.setItem("arm_servo_offsets_v3", JSON.stringify(servoOffsets)); } catch (e) {}
-  } else {
+  {
     const clamped = (idx === 0) ? Math.max(clawMin, Math.min(clawMax, parsed)) : parsed;
     servoAngles[idx] = clamped;
     const valEl = document.getElementById(`s${n}-val`);
@@ -528,12 +551,7 @@ function onSliderCommit(idx, val) {
   if (isNaN(parsed)) return;
   const n = idx + 1;
 
-  if (isOffsetMode) {
-    delete pendingServoCmds[`o${n}`];
-    servoOffsets[idx] = parsed;
-    sendCommand(`offset s${n} ${parsed}`);
-    try { localStorage.setItem("arm_servo_offsets_v3", JSON.stringify(servoOffsets)); } catch (e) {}
-  } else {
+  {
     delete pendingServoCmds[`s${n}`];
     const clamped = (idx === 0) ? Math.max(clawMin, Math.min(clawMax, parsed)) : parsed;
     servoAngles[idx] = clamped;
@@ -902,16 +920,8 @@ function triggerThrottledSend() {
   }
 }
 
-function servoStepAction(idx, normalDelta, trimDelta) {
-  if (isOffsetMode) {
-    if (trimDelta === -1 || trimDelta === 1) {
-      adjustOffset(idx, trimDelta);
-    } else {
-      nudgeServo(idx, trimDelta);
-    }
-  } else {
-    nudgeServo(idx, normalDelta);
-  }
+function servoStepAction(idx, normalDelta) {
+  nudgeServo(idx, normalDelta);
 }
 
 function nudgeServo(idx, delta) {
@@ -926,7 +936,7 @@ function nudgeServo(idx, delta) {
   updateServoStateBadges();
 
   const n = idx + 1;
-  if (!isOffsetMode) {
+  {
     const sl = document.getElementById(`s${n}-slider`);
     if (sl) sl.value = next;
     const valEl = document.getElementById(`s${n}-val`);
@@ -947,12 +957,8 @@ function adjustOffset(idx, delta) {
   const n = idx + 1;
   const offEl = document.getElementById(`o${n}-val`);
   if (offEl) offEl.innerText = `${next > 0 ? "+" : ""}${next}°`;
-  if (isOffsetMode) {
-    const sl = document.getElementById(`s${n}-slider`);
-    if (sl) sl.value = next;
-    const valEl = document.getElementById(`s${n}-val`);
-    if (valEl) valEl.innerText = `${next > 0 ? "+" : ""}${next}°`;
-  }
+  const osl = document.getElementById(`o${n}-slider`);
+  if (osl) osl.value = next;
   sendCommand(`offset s${n} ${next}`);
   appendLog("Trim", `S${n} Offset -> ${next}°`);
   try { localStorage.setItem("arm_servo_offsets_v3", JSON.stringify(servoOffsets)); } catch (e) {}
@@ -969,8 +975,7 @@ async function saveCalibrationOffsets() {
   } catch (e) {}
 
   await sendCommand(`cal_set ${servoOffsets[0]} ${servoOffsets[1]} ${servoOffsets[2]} ${servoOffsets[3]}`);
-  if (isOffsetMode) toggleOffsetMode();
-  else updateAllServoUI();
+  updateAllServoUI();
 
   appendLog("Calibration", `Saved Arm Trim: S1=${servoOffsets[0]}, S2=${servoOffsets[1]}, S3=${servoOffsets[2]}, S4=${servoOffsets[3]}`);
   showToast("Trim offsets saved to ESP32 Flash!", "success");
@@ -991,8 +996,7 @@ function homeAllServos() {
   servoAngles = [clawHome, 90, 90, scisHome];
   servoEnabled = [true, true, true, true];
   scissorPercent = angleToPercent(scisHome, scissorMin, scissorMax);
-  if (isOffsetMode) toggleOffsetMode();
-  else updateAllServoUI();
+  updateAllServoUI();
   sendCommand("home");
   showToast("Homing all 4 servos to 90°", "info");
 }
@@ -1058,7 +1062,7 @@ function applyReceivedAngles(s1, s2, s3, s4, forceSync = false) {
     const clampedVal = (i === 0) ? Math.max(clawMin, Math.min(clawMax, incoming[i])) : incoming[i];
     servoAngles[i] = clampedVal;
     const n = i + 1;
-    if (i < 3 && !isOffsetMode) {
+    if (i < 3) {
       const sl = document.getElementById(`s${n}-slider`);
       if (sl) sl.value = clampedVal;
       const lbl = document.getElementById(`s${n}-val`);
@@ -1090,7 +1094,7 @@ function applyReceivedOffsets(o1, o2, o3, o4, forceSync = false) {
     const offEl = document.getElementById(`o${n}-val`);
     if (offEl) offEl.innerText = `${incoming[i] > 0 ? "+" : ""}${incoming[i]}°`;
   }
-  if (changed && isOffsetMode) updateAllServoUI();
+  if (changed) updateAllServoUI();
 }
 
 function applyReceivedClawRange(minA, maxA, forceDraft = false) {

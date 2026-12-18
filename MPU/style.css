@@ -746,3 +746,32 @@ input[type=range].offset-slider::-webkit-slider-thumb {
   opacity: 1;
 }
 
+
+/* ===== Global Trim toggle (header) ===== */
+.trim-toggle-btn {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 9999px;
+  background: #1e293b;
+  color: #f59e0b;
+  border: 1px solid #f59e0b;
+  font-size: 11px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background 0.15s, color 0.15s;
+}
+
+.trim-toggle-btn.active {
+  background: #f59e0b;
+  color: #000000;
+}
+
+/* Every trim control is hidden unless the Trim button is ON */
+.trim-only { display: none; }
+body.trim-visible .trim-only { display: flex; }
+body.trim-visible .trim-only.trim-only-grid { display: grid; }
+body.trim-visible .trim-only.servo-card { display: flex; }

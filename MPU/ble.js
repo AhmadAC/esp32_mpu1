@@ -286,7 +286,8 @@ function onConnectedSuccess(name) {
   }
 
   setTimeout(() => {
-    sendCommand("status");
+    sendCommand("node_get");
+    setTimeout(() => sendCommand("status"), 120);
     setTimeout(() => sendCommand("espnow_get"), 250);
     setTimeout(() => sendCommand("action_get"), 500);
     setTimeout(() => sendCommand("pins"), 750);
@@ -505,7 +506,7 @@ function universalBleDecode(val) {
           hexDecoded.includes("PINS:") || hexDecoded.includes("ACT_STATE:") ||
           hexDecoded.includes("SERVO_EN:") || hexDecoded.includes("AUTO_IDLE:") ||
           hexDecoded.includes("IMU:") || hexDecoded.includes("MPUCAL:") ||
-          hexDecoded.includes("ESPNOW:") || hexDecoded.includes(">>"))) {
+          hexDecoded.includes("ESPNOW:") || hexDecoded.includes("NODE:") || hexDecoded.includes(">>"))) {
         return hexDecoded;
       }
     }
@@ -519,7 +520,7 @@ function universalBleDecode(val) {
           b64Decoded.includes("PINS:") || b64Decoded.includes("ACT_STATE:") ||
           b64Decoded.includes("SERVO_EN:") || b64Decoded.includes("AUTO_IDLE:") ||
           b64Decoded.includes("IMU:") || b64Decoded.includes("MPUCAL:") ||
-          b64Decoded.includes("ESPNOW:"))) {
+          b64Decoded.includes("ESPNOW:") || b64Decoded.includes("NODE:"))) {
         return b64Decoded;
       }
     } catch (e) {}
@@ -547,6 +548,11 @@ function handleIncomingBleData(rawText, sourceTag = "BLE") {
     if (!text.startsWith("STATUS:") && !text.startsWith("SERVO_EN:") &&
         !text.startsWith("IMU:") && !text.startsWith("MPUCALPROG:") && !text.startsWith("ESPNOW:")) {
       appendLog(sourceTag, text);
+    }
+
+    if (text.startsWith("NODE:")) {
+      if (typeof handleNodeLine === "function") handleNodeLine(text);
+      return;
     }
 
     if (text.startsWith("ESPNOW:")) {
@@ -725,6 +731,7 @@ function appendLog(sender, text) {
   if (sender === "Action") senderColor = "#c084fc";
   if (sender === "Trim" || sender === "Calibration" || sender === "MPU") senderColor = "#f59e0b";
   if (sender === "ESPNOW") senderColor = "#a855f7";
+  if (sender === "Node") senderColor = "#38bdf8";
   if (sender === "Config") senderColor = "#818cf8";
   if (sender.includes("Error") || sender.includes("Warn")) senderColor = "#f87171";
   if (sender === "TX") senderColor = "#fbbf24";

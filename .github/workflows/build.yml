@@ -1,15 +1,20 @@
-name: Build YD-ESP32-S3 Dual Firmware (ESP-NOW Arm & MPU)
+name: "Build ESP32-S3 Arm System firmware (one image for Sender, Receiver, YD DevKitC and S3-Zero)"
 
 on:
   push:
-    branches: [ working ]
+    branches: [ "Speaker", "main", "master" ]
   pull_request:
-    branches: [ working ]
+    branches: [ "Speaker", "main", "master" ]
   workflow_dispatch:
+
+# ONE binary runs on the YD-ESP32-S3 DevKitC and on the ESP32-S3-Zero, in either role.
+# The role (MPU Sender / Arm Receiver) and the board model are selected from the web / phone app
+# ("Node Setup" panel -> commands node_role / node_board) and stored in the board's flash (NVS).
+# Flash size is set to 4 MB, which both boards have (the YD N16R8 has 16 MB, the Zero has 4 MB).
 
 jobs:
   build:
-    name: Compile ESP-IDF Firmware (Sender & Receiver)
+    name: Compile ESP-IDF firmware (universal image)
     runs-on: ubuntu-latest
     container: espressif/idf:release-v5.2
 
@@ -19,135 +24,55 @@ jobs:
         with:
           submodules: 'recursive'
 
-      - name: Build Firmware Binaries
+      - name: Build universal firmware
         shell: bash
         run: |
-          # 1. Load ESP-IDF environment variables
           . /opt/esp/idf/export.sh
-
-          # 2. Fix git safe directory warning inside container
           git config --global --add safe.directory "*"
 
-          # 3. Create isolated output directories
-          mkdir -p build_out/receiver
-          mkdir -p build_out/sender
-
-          echo "=========================================================="
-          echo "Building YD-ESP32-S3: 1. Arm Receiver (Servos) Firmware"
-          echo "=========================================================="
-
-          # Clean any stale root configuration
           rm -f sdkconfig sdkconfig.old
-          export APP_NAME="esp32s3_arm_receiver"
+          mkdir -p build_out
 
-          idf.py -B build_receiver \
-                 -DAPP_NAME=esp32s3_arm_receiver \
-                 -DSDKCONFIG="${PWD}/build_receiver/sdkconfig" \
-                 -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.receiver" \
+          idf.py -B build \
+                 -DAPP_NAME=esp32s3_arm_system \
+                 -DSDKCONFIG="${PWD}/build/sdkconfig" \
+                 -DSDKCONFIG_DEFAULTS="sdkconfig.defaults" \
                  set-target esp32s3
 
-          idf.py -B build_receiver \
-                 -DAPP_NAME=esp32s3_arm_receiver \
-                 -DSDKCONFIG="${PWD}/build_receiver/sdkconfig" \
-                 -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.receiver" \
+          idf.py -B build \
+                 -DAPP_NAME=esp32s3_arm_system \
+                 -DSDKCONFIG="${PWD}/build/sdkconfig" \
+                 -DSDKCONFIG_DEFAULTS="sdkconfig.defaults" \
                  build
 
-          echo "=========================================================="
-          echo "Building YD-ESP32-S3: 2. MPU Sender (IMU) Firmware"
-          echo "=========================================================="
+          cp build/bootloader/bootloader.bin           build_out/bootloader.bin
+          cp build/partition_table/partition-table.bin build_out/partitions.bin
+          cp build/esp32s3_arm_system.bin              build_out/esp32s3_arm_system.bin
 
-          # Clean root configuration before building sender
-          rm -f sdkconfig sdkconfig.old
-          export APP_NAME="esp32s3_mpu_sender"
+          # Single merged image: flash it at offset 0x0 on a blank board (works for both boards).
+          (cd build && esptool.py --chip esp32s3 merge_bin -o ../build_out/esp32s3_arm_system_merged.bin @flash_args)
 
-          idf.py -B build_sender \
-                 -DAPP_NAME=esp32s3_mpu_sender \
-                 -DSDKCONFIG="${PWD}/build_sender/sdkconfig" \
-                 -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.sender" \
-                 set-target esp32s3
-
-          idf.py -B build_sender \
-                 -DAPP_NAME=esp32s3_mpu_sender \
-                 -DSDKCONFIG="${PWD}/build_sender/sdkconfig" \
-                 -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.sender" \
-                 build
-
-          rm -f sdkconfig sdkconfig.old
-
-          echo "=========================================================="
-          echo "Organizing Receiver Firmware Package"
-          echo "=========================================================="
-
-          cp "build_receiver/bootloader/bootloader.bin" "build_out/receiver/bootloader.bin"
-          cp "build_receiver/partition_table/partition-table.bin" "build_out/receiver/partitions.bin"
-
-          if [ -f "build_receiver/esp32s3_arm_receiver.bin" ]; then
-              cp "build_receiver/esp32s3_arm_receiver.bin" "build_out/receiver/esp32s3_arm_receiver.bin"
-          else
-              cp "$(find build_receiver -maxdepth 1 -name "*.bin" ! -name "bootloader.bin" ! -name "partition*.bin" | head -n 1)" "build_out/receiver/esp32s3_arm_receiver.bin"
-          fi
-
-          cat <<EOF > build_out/receiver/manifest.json
+          cat <<EOF2 > build_out/manifest.json
           {
-            "name": "YD-ESP32-S3 Arm Receiver",
-            "version": "2.0.0",
+            "name": "ESP32-S3 Arm System (Sender / Receiver, YD DevKitC / S3-Zero)",
+            "version": "3.0.0",
             "builds": [
               {
                 "chipFamily": "ESP32-S3",
                 "parts": [
                   { "path": "bootloader.bin", "offset": 0 },
                   { "path": "partitions.bin", "offset": 32768 },
-                  { "path": "esp32s3_arm_receiver.bin", "offset": 65536 }
+                  { "path": "esp32s3_arm_system.bin", "offset": 65536 }
                 ]
               }
             ]
           }
-          EOF
+          EOF2
 
-          echo "=========================================================="
-          echo "Organizing Sender Firmware Package"
-          echo "=========================================================="
+          ls -la build_out
 
-          cp "build_sender/bootloader/bootloader.bin" "build_out/sender/bootloader.bin"
-          cp "build_sender/partition_table/partition-table.bin" "build_out/sender/partitions.bin"
-
-          if [ -f "build_sender/esp32s3_mpu_sender.bin" ]; then
-              cp "build_sender/esp32s3_mpu_sender.bin" "build_out/sender/esp32s3_mpu_sender.bin"
-          else
-              cp "$(find build_sender -maxdepth 1 -name "*.bin" ! -name "bootloader.bin" ! -name "partition*.bin" | head -n 1)" "build_out/sender/esp32s3_mpu_sender.bin"
-          fi
-
-          cat <<EOF > build_out/sender/manifest.json
-          {
-            "name": "YD-ESP32-S3 MPU Sender",
-            "version": "2.0.0",
-            "builds": [
-              {
-                "chipFamily": "ESP32-S3",
-                "parts": [
-                  { "path": "bootloader.bin", "offset": 0 },
-                  { "path": "partitions.bin", "offset": 32768 },
-                  { "path": "esp32s3_mpu_sender.bin", "offset": 65536 }
-                ]
-              }
-            ]
-          }
-          EOF
-
-          echo "Receiver directory:"
-          ls -la build_out/receiver/
-
-          echo "Sender directory:"
-          ls -la build_out/sender/
-
-      - name: Upload Arm Receiver Binaries
+      - name: Upload universal firmware
         uses: actions/upload-artifact@v4
         with:
-          name: yd_esp32_s3_arm_receiver
-          path: build_out/receiver/
-
-      - name: Upload MPU Sender Binaries
-        uses: actions/upload-artifact@v4
-        with:
-          name: yd_esp32_s3_mpu_sender
-          path: build_out/sender/
+          name: esp32s3_arm_system_universal
+          path: build_out/

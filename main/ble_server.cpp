@@ -246,10 +246,12 @@ static int ble_gap_event(struct ble_gap_event *event, void *arg) {
                 xQueueSend(s_cmd_queue, msg, 0);
                 snprintf(msg, sizeof(msg), "espnow_get");
                 xQueueSend(s_cmd_queue, msg, 0);
-#if NODE_IS_SENDER
-                snprintf(msg, sizeof(msg), "mpu_get");
+                snprintf(msg, sizeof(msg), "node_get");
                 xQueueSend(s_cmd_queue, msg, 0);
-#endif
+                if (NODE_IS_SENDER) {
+                    snprintf(msg, sizeof(msg), "mpu_get");
+                    xQueueSend(s_cmd_queue, msg, 0);
+                }
             }
         }
         return 0;
@@ -286,11 +288,7 @@ static void ble_advertise(void) {
     fields.num_uuids128 = 1;
     fields.uuids128_is_complete = 1;
 
-#if NODE_IS_SENDER
-    static const char short_name[] = "MPU-Send";
-#else
-    static const char short_name[] = "Arm-Recv";
-#endif
+    const char *short_name = NODE_IS_SENDER ? "MPU-Send" : "Arm-Recv";
     fields.name = (uint8_t *)short_name;
     fields.name_len = strlen(short_name);
     fields.name_is_complete = 0;
