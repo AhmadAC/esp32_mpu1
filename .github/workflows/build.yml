@@ -2,9 +2,9 @@ name: "Build ESP32-S3 Arm System firmware (one image for Sender, Receiver, YD De
 
 on:
   push:
-    branches: [ "Speaker", "main", "master" ]
+    branches: [ "**" ]
   pull_request:
-    branches: [ "Speaker", "main", "master" ]
+    branches: [ "**" ]
   workflow_dispatch:
 
 # ONE binary runs on the YD-ESP32-S3 DevKitC and on the ESP32-S3-Zero, in either role.
