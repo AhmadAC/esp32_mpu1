@@ -42,7 +42,7 @@ static bool is_arm_motion_override(const char *cmd) {
     if ((cmd[0] == 's' || cmd[0] == 'S') && (cmd[1] >= '1' && cmd[1] <= '3')) return true;
     if (strncmp(cmd, "move", 4) == 0) return true;
     if (strncmp(cmd, "set", 3) == 0) return true;
-    if (strncmp(cmd, "claw", 4) == 0) return true;
+    if (strncmp(cmd, "claw", 4) == 0 && strncmp(cmd, "claw_range", 10) != 0) return true;
     if (strncmp(cmd, "arm", 3) == 0 && (cmd[3] == ' ' || cmd[3] == '\0')) return true;
     if (strncmp(cmd, "shoulder", 8) == 0) return true;
     if (strcmp(cmd, "home") == 0 || strcmp(cmd, "center") == 0) return true;
@@ -68,6 +68,7 @@ size_t command_build_status(char *buf, size_t len) {
     int s1 = 90, s2 = 90, s3 = 90, s4 = 90;
     int o1 = 0, o2 = 0, o3 = 0, o4 = 0;
     int smin = 0, smax = 180;
+    int cmin = 0, cmax = 180;
     bool e1 = false, e2 = false, e3 = false, e4 = false;
     bool auto_idle = false;
     bool is_running = false;
@@ -79,6 +80,7 @@ size_t command_build_status(char *buf, size_t len) {
     servo_get_all_offsets(&o1, &o2, &o3, &o4);
     servo_get_all_enabled(&e1, &e2, &e3, &e4);
     servo_get_scissor_range(&smin, &smax);
+    servo_get_claw_range(&cmin, &cmax);
     auto_idle = servo_get_auto_idle();
     is_running = servo_is_sequence_running();
     is_looping = servo_is_sequence_looping();
@@ -87,13 +89,14 @@ size_t command_build_status(char *buf, size_t len) {
     espnow_sync_get_cached_arm_status(&s1, &s2, &s3, &s4, &o1, &o2, &o3, &o4,
                                       &smin, &smax, &e1, &e2, &e3, &e4,
                                       &auto_idle, &is_running, &is_looping, &active_slot);
+    espnow_sync_get_cached_claw_range(&cmin, &cmax);
     }
 
     int brownout = (esp_reset_reason() == ESP_RST_BROWNOUT) ? 1 : 0;
 
     int n = snprintf(buf, len,
-                     "STATUS:s1=%d,s2=%d,s3=%d,s4=%d,o1=%d,o2=%d,o3=%d,o4=%d,min=%d,max=%d,en1=%d,en2=%d,en3=%d,en4=%d,idle=%d,run=%d,act=%d,loop=%d,bo=%d,mpuc=%d,mpuok=%d\n",
-                     s1, s2, s3, s4, o1, o2, o3, o4, smin, smax,
+                     "STATUS:s1=%d,s2=%d,s3=%d,s4=%d,o1=%d,o2=%d,o3=%d,o4=%d,min=%d,max=%d,cmin=%d,cmax=%d,en1=%d,en2=%d,en3=%d,en4=%d,idle=%d,run=%d,act=%d,loop=%d,bo=%d,mpuc=%d,mpuok=%d\n",
+                     s1, s2, s3, s4, o1, o2, o3, o4, smin, smax, cmin, cmax,
                      e1 ? 1 : 0, e2 ? 1 : 0, e3 ? 1 : 0, e4 ? 1 : 0,
                      auto_idle ? 1 : 0,
                      is_running ? 1 : 0,
@@ -195,6 +198,7 @@ void command_process(const char *cmd_line, command_print_fn_t print_fn) {
                  "  lift <0-100>                         : Proportional lift height percentage\n"
                  "  pins <p1> <p2> <p3> <p4>             : Hardware GPIO mapping\n"
                  "  range_set <min> <max> / range_get    : Scissor lift end-stop trim\n"
+                 "  claw_range_set <min> <max> / claw_range_get : Claw end-stop trim\n"
                  "  home / min / max / mid / stop        : Presets and motion stop\n"
                  "  detach / attach                      : Motor torque management\n"
                  "  status                               : Full state dump\n");
@@ -406,6 +410,30 @@ void command_process(const char *cmd_line, command_print_fn_t print_fn) {
         }
     }
 
+    if (strncmp(p, "claw_range_set ", 15) == 0) {
+        int mn = 0, mx = 180;
+        if (sscanf(p + 15, "%d %d", &mn, &mx) == 2) {
+            servo_set_claw_range(mn, mx);
+            servo_get_claw_range(&mn, &mx);
+            char msg[48];
+            snprintf(msg, sizeof(msg), "CLAW_RANGE:%d,%d\n", mn, mx);
+            print_fn(msg);
+            command_notify_status();
+            return;
+        }
+        print_fn(">> Usage: claw_range_set <min> <max>\n");
+        return;
+    }
+
+    if (strcmp(p, "claw_range_get") == 0) {
+        int mn = 0, mx = 180;
+        servo_get_claw_range(&mn, &mx);
+        char msg[48];
+        snprintf(msg, sizeof(msg), "CLAW_RANGE:%d,%d\n", mn, mx);
+        print_fn(msg);
+        return;
+    }
+
     if (strcmp(p, "range_get") == 0) {
         int mn = 0, mx = 180;
         servo_get_scissor_range(&mn, &mx);
@@ -615,6 +643,11 @@ void command_process(const char *cmd_line, command_print_fn_t print_fn) {
         char rmsg[48];
         snprintf(rmsg, sizeof(rmsg), "RANGE:%d,%d\n", mn, mx);
         print_fn(rmsg);
+        int cmn = 0, cmx = 180;
+        servo_get_claw_range(&cmn, &cmx);
+        char cmsg[48];
+        snprintf(cmsg, sizeof(cmsg), "CLAW_RANGE:%d,%d\n", cmn, cmx);
+        print_fn(cmsg);
         return;
     }
 

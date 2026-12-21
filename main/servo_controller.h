@@ -69,6 +69,10 @@ int  servo_get_scissor_percent(void);
 void servo_set_scissor_range(int min_angle, int max_angle);
 void servo_get_scissor_range(int *min_angle, int *max_angle);
 
+// Claw (Servo 1) end-stop range (saved to NVS)
+void servo_set_claw_range(int min_angle, int max_angle);
+void servo_get_claw_range(int *min_angle, int *max_angle);
+
 // Power / Attach / Detach controls
 void servo_detach(int idx);
 void servo_detach_all(void);

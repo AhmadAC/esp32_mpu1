@@ -53,6 +53,8 @@ static int  s_offsets[SERVO_COUNT] = { 0, 0, 0, 0 };
 static bool s_enabled[SERVO_COUNT] = { false, false, false, false };
 static int  s_scissor_min = 0;
 static int  s_scissor_max = 180;
+static int  s_claw_min = 0;
+static int  s_claw_max = 180;
 static bool s_auto_idle = false;
 static int64_t s_last_activity_us = 0;
 
@@ -73,6 +75,9 @@ static int eff_angle(int idx, int angle, int offset) {
     if (idx == 3) {
         if (eff < s_scissor_min) eff = s_scissor_min;
         if (eff > s_scissor_max) eff = s_scissor_max;
+    } else if (idx == 0) {
+        if (eff < s_claw_min) eff = s_claw_min;
+        if (eff > s_claw_max) eff = s_claw_max;
     }
 
     if (eff < SERVO_MIN_ANGLE) eff = SERVO_MIN_ANGLE;
@@ -192,7 +197,7 @@ static void reconfig_ledc_channel(int idx) {
 static void load_nvs_configuration(void) {
     nvs_handle_t h;
     if (nvs_open("servo_cal", NVS_READONLY, &h) == ESP_OK) {
-        int32_t o1 = 0, o2 = 0, o3 = 0, o4 = 0, idle = 0, smin = 0, smax = 180;
+        int32_t o1 = 0, o2 = 0, o3 = 0, o4 = 0, idle = 0, smin = 0, smax = 180, cmin = 0, cmax = 180;
         int32_t p1 = -1, p2 = -1, p3 = -1, p4 = -1;
 
         if (nvs_get_i32(h, "off_0", &o1) == ESP_OK) s_offsets[0] = (int)o1;
@@ -201,6 +206,8 @@ static void load_nvs_configuration(void) {
         if (nvs_get_i32(h, "off_3", &o4) == ESP_OK) s_offsets[3] = (int)o4;
         if (nvs_get_i32(h, "scis_min", &smin) == ESP_OK) s_scissor_min = (int)smin;
         if (nvs_get_i32(h, "scis_max", &smax) == ESP_OK) s_scissor_max = (int)smax;
+        if (nvs_get_i32(h, "claw_min", &cmin) == ESP_OK) s_claw_min = (int)cmin;
+        if (nvs_get_i32(h, "claw_max", &cmax) == ESP_OK) s_claw_max = (int)cmax;
         if (nvs_get_i32(h, "auto_idle", &idle) == ESP_OK) s_auto_idle = (idle != 0);
 
         if (nvs_get_i32(h, "pin_0", &p1) == ESP_OK && p1 >= 0 && p1 < GPIO_NUM_MAX) s_servo_pins[0] = (gpio_num_t)p1;
@@ -216,6 +223,13 @@ static void load_nvs_configuration(void) {
     if (s_scissor_min >= s_scissor_max) {
         s_scissor_min = 0;
         s_scissor_max = 180;
+    }
+
+    if (s_claw_min < 0) s_claw_min = 0;
+    if (s_claw_max > 180) s_claw_max = 180;
+    if (s_claw_min >= s_claw_max) {
+        s_claw_min = 0;
+        s_claw_max = 180;
     }
 
     if (nvs_open("arm_acts", NVS_READONLY, &h) == ESP_OK) {
@@ -571,6 +585,36 @@ void servo_get_scissor_range(int *min_angle, int *max_angle) {
     portENTER_CRITICAL(&s_servo_mux);
     if (min_angle) *min_angle = s_scissor_min;
     if (max_angle) *max_angle = s_scissor_max;
+    portEXIT_CRITICAL(&s_servo_mux);
+}
+
+void servo_set_claw_range(int min_angle, int max_angle) {
+    if (min_angle < 0) min_angle = 0;
+    if (max_angle > 180) max_angle = 180;
+    if (min_angle >= max_angle) {
+        min_angle = 0;
+        max_angle = 180;
+    }
+
+    portENTER_CRITICAL(&s_servo_mux);
+    s_claw_min = min_angle;
+    s_claw_max = max_angle;
+    portEXIT_CRITICAL(&s_servo_mux);
+
+    nvs_handle_t h;
+    if (nvs_open("servo_cal", NVS_READWRITE, &h) == ESP_OK) {
+        nvs_set_i32(h, "claw_min", min_angle);
+        nvs_set_i32(h, "claw_max", max_angle);
+        nvs_commit(h);
+        nvs_close(h);
+    }
+    ESP_LOGI(TAG, "Claw range saved to NVS: [%d deg, %d deg]", min_angle, max_angle);
+}
+
+void servo_get_claw_range(int *min_angle, int *max_angle) {
+    portENTER_CRITICAL(&s_servo_mux);
+    if (min_angle) *min_angle = s_claw_min;
+    if (max_angle) *max_angle = s_claw_max;
     portEXIT_CRITICAL(&s_servo_mux);
 }
 
