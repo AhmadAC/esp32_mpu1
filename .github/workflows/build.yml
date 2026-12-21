@@ -69,6 +69,20 @@ jobs:
           }
           EOF2
 
+          cat <<'EOF3' > build_out/FLASH.txt
+          FLASHING (ESP32-S3 / S3-Zero) - each file goes to its OWN offset:
+
+          Easiest (blank or any board) - ONE file at offset 0x0:
+            esptool.py --chip esp32s3 -p COM3 -b 460800 erase_flash
+            esptool.py --chip esp32s3 -p COM3 -b 460800 write_flash 0x0 esp32s3_arm_system_merged.bin
+
+          Or three files:
+            esptool.py --chip esp32s3 -p COM3 -b 460800 write_flash 0x0 bootloader.bin 0x8000 partitions.bin 0x10000 esp32s3_arm_system.bin
+
+          Updating only the app later: write esp32s3_arm_system.bin to 0x10000.
+          NEVER write bootloader.bin to 0x10000 (boot error: "overlaps bootloader stack").
+          EOF3
+
           ls -la build_out
 
       - name: Upload universal firmware

@@ -34,3 +34,13 @@ CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER_NUM=16
 
 # Software Wireless Coexistence (Simultaneous BLE and Wi-Fi / ESP-NOW)
 CONFIG_ESP_COEX_SW_COEXIST_ENABLE=y
+
+# External PSRAM: ESP32-S3-Zero = 2 MB quad PSRAM (ESP32-S3FH4R2: 4 MB flash + 2 MB PSRAM).
+# IGNORE_NOTFOUND keeps the same image booting on boards where this PSRAM type is absent/different
+# (e.g. YD DevKitC N16R8 has octal PSRAM) - it then just runs without PSRAM.
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_QUAD=y
+CONFIG_SPIRAM_SPEED_80M=y
+CONFIG_SPIRAM_IGNORE_NOTFOUND=y
+CONFIG_SPIRAM_USE_MALLOC=y
+CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=16384
