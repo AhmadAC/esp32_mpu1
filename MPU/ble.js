@@ -340,6 +340,7 @@ function getCoalesceKey(cmd) {
   if (cmd.startsWith("s2 ")) return "s2";
   if (cmd.startsWith("s3 ")) return "s3";
   if (cmd.startsWith("s4 ")) return "s4";
+  if (cmd.startsWith("s4_speed ")) return "s4_speed";
   if (cmd.startsWith("claw_test ")) return "claw_test";
   if (cmd.startsWith("scissor_test ")) return "scissor_test";
   if (cmd.startsWith("offset s1 ")) return "o1";
@@ -586,6 +587,14 @@ function handleIncomingBleData(rawText, sourceTag = "BLE") {
       const vals = text.substring(5).split(",").map(n => parseInt(n.trim(), 10));
       if (vals.length >= 4 && typeof applyReceivedPins === "function") {
         applyReceivedPins(vals[0], vals[1], vals[2], vals[3]);
+      }
+      return;
+    }
+
+    if (text.startsWith("S4SPEED:")) {
+      const dps = parseInt(text.substring(8).trim(), 10);
+      if (!isNaN(dps) && typeof applyReceivedLiftSpeed === "function") {
+        applyReceivedLiftSpeed(dps);
       }
       return;
     }

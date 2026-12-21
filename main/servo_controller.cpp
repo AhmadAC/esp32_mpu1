@@ -102,9 +102,12 @@ static uint32_t calc_duty(int idx, int angle, int offset) {
 // apply_hardware_pwm(). For S4 that call now only sets a TARGET; a 50 Hz task
 // moves the real PWM toward it no faster than S4_MAX_DPS. This keeps the
 // MG996R from slamming to a target and pulling its full surge current.
-#define S4_MAX_DPS   15.0f   // scissor max speed, degrees/second (tune this)
+#define S4_DEFAULT_DPS 90.0f // default scissor max speed, degrees/second (change at runtime: s4_speed <dps>)
+#define S4_MIN_DPS     5
+#define S4_MAX_DPS_LIMIT 400
 #define SLEW_TICK_MS 20
 
+static volatile float s_s4_dps   = S4_DEFAULT_DPS; // current speed limit (deg/s)
 static volatile int  s_s4_target = 90;     // requested effective angle
 static volatile bool s_s4_on     = false;  // PWM requested on
 static float         s_s4_out    = -1.0f;  // effective angle currently sent; <0 = unknown
@@ -116,9 +119,9 @@ static void s4_write_pwm(float eff) {
 
 static void s4_slew_task(void *pvParameters) {
     (void)pvParameters;
-    const float max_step = S4_MAX_DPS * (SLEW_TICK_MS / 1000.0f);
     while (1) {
         vTaskDelay(pdMS_TO_TICKS(SLEW_TICK_MS));
+        const float max_step = s_s4_dps * (SLEW_TICK_MS / 1000.0f);
         if (!s_s4_on || s_s4_out < 0.0f) continue;
 
         float diff = (float)s_s4_target - s_s4_out;
@@ -197,7 +200,7 @@ static void reconfig_ledc_channel(int idx) {
 static void load_nvs_configuration(void) {
     nvs_handle_t h;
     if (nvs_open("servo_cal", NVS_READONLY, &h) == ESP_OK) {
-        int32_t o1 = 0, o2 = 0, o3 = 0, o4 = 0, idle = 0, smin = 0, smax = 180, cmin = 0, cmax = 180;
+        int32_t o1 = 0, o2 = 0, o3 = 0, o4 = 0, idle = 0, smin = 0, smax = 180, cmin = 0, cmax = 180, sdps = 0;
         int32_t p1 = -1, p2 = -1, p3 = -1, p4 = -1;
 
         if (nvs_get_i32(h, "off_0", &o1) == ESP_OK) s_offsets[0] = (int)o1;
@@ -208,6 +211,7 @@ static void load_nvs_configuration(void) {
         if (nvs_get_i32(h, "scis_max", &smax) == ESP_OK) s_scissor_max = (int)smax;
         if (nvs_get_i32(h, "claw_min", &cmin) == ESP_OK) s_claw_min = (int)cmin;
         if (nvs_get_i32(h, "claw_max", &cmax) == ESP_OK) s_claw_max = (int)cmax;
+        if (nvs_get_i32(h, "s4_dps", &sdps) == ESP_OK && sdps >= S4_MIN_DPS && sdps <= S4_MAX_DPS_LIMIT) s_s4_dps = (float)sdps;
         if (nvs_get_i32(h, "auto_idle", &idle) == ESP_OK) s_auto_idle = (idle != 0);
 
         if (nvs_get_i32(h, "pin_0", &p1) == ESP_OK && p1 >= 0 && p1 < GPIO_NUM_MAX) s_servo_pins[0] = (gpio_num_t)p1;
@@ -616,6 +620,24 @@ void servo_get_claw_range(int *min_angle, int *max_angle) {
     if (min_angle) *min_angle = s_claw_min;
     if (max_angle) *max_angle = s_claw_max;
     portEXIT_CRITICAL(&s_servo_mux);
+}
+
+void servo_set_s4_speed(int dps) {
+    if (dps < S4_MIN_DPS) dps = S4_MIN_DPS;
+    if (dps > S4_MAX_DPS_LIMIT) dps = S4_MAX_DPS_LIMIT;
+    s_s4_dps = (float)dps;
+
+    nvs_handle_t h;
+    if (nvs_open("servo_cal", NVS_READWRITE, &h) == ESP_OK) {
+        nvs_set_i32(h, "s4_dps", dps);
+        nvs_commit(h);
+        nvs_close(h);
+    }
+    ESP_LOGI(TAG, "Scissor max speed set to %d deg/s", dps);
+}
+
+int servo_get_s4_speed(void) {
+    return (int)lroundf(s_s4_dps);
 }
 
 void servo_stop_motion(void) {

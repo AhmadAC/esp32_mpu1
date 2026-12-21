@@ -113,8 +113,11 @@ function initServoStorage() {
         draftMax = scissorMax;
       }
     }
+    const storedSpeed = parseInt(localStorage.getItem("scissor_lift_speed"), 10);
+    if (!isNaN(storedSpeed)) liftSpeedDps = Math.max(10, Math.min(300, storedSpeed));
   } catch (e) {}
 
+  applyReceivedLiftSpeed(liftSpeedDps);
   scissorPercent = angleToPercent(servoAngles[3], scissorMin, scissorMax);
   applyAutoIdleState(autoIdleEnabled);
   updateEditModeUI();
@@ -706,6 +709,31 @@ async function resetClawRange() {
   updateAllServoUI();
   appendLog("Calibration", "Reset Claw Range to 0° – 180°");
   showToast("Claw range reset to 0°–180°", "info");
+}
+
+// Scissor lift max speed (deg/s) - stored on the board; mirrored here for the slider
+let liftSpeedDps = 90;
+
+function applyReceivedLiftSpeed(dps) {
+  if (isNaN(dps)) return;
+  liftSpeedDps = Math.max(10, Math.min(300, Math.round(dps)));
+  const sl = document.getElementById("lift-speed-slider");
+  const lbl = document.getElementById("lift-speed-val");
+  if (sl) sl.value = liftSpeedDps;
+  if (lbl) lbl.innerText = `${liftSpeedDps}°/s`;
+}
+
+function onLiftSpeedInput(v) {
+  const lbl = document.getElementById("lift-speed-val");
+  if (lbl) lbl.innerText = `${parseInt(v, 10)}°/s`;
+}
+
+function onLiftSpeedCommit(v) {
+  const dps = parseInt(v, 10);
+  if (isNaN(dps)) return;
+  liftSpeedDps = dps;
+  try { localStorage.setItem("scissor_lift_speed", String(dps)); } catch (e) {}
+  sendCommand(`s4_speed ${dps}`);
 }
 
 // Scissor Lift UI Handlers (Servo 4 / Default GPIO 12)

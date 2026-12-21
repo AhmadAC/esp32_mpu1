@@ -199,6 +199,7 @@ void command_process(const char *cmd_line, command_print_fn_t print_fn) {
                  "  pins <p1> <p2> <p3> <p4>             : Hardware GPIO mapping\n"
                  "  range_set <min> <max> / range_get    : Scissor lift end-stop trim\n"
                  "  claw_range_set <min> <max> / claw_range_get : Claw end-stop trim\n"
+                 "  s4_speed <5-400> / s4_speed_get      : Scissor max speed (deg/s)\n"
                  "  home / min / max / mid / stop        : Presets and motion stop\n"
                  "  detach / attach                      : Motor torque management\n"
                  "  status                               : Full state dump\n");
@@ -425,6 +426,22 @@ void command_process(const char *cmd_line, command_print_fn_t print_fn) {
         return;
     }
 
+    if (strncmp(p, "s4_speed ", 9) == 0) {
+        int dps = atoi(p + 9);
+        servo_set_s4_speed(dps);
+        char msg[48];
+        snprintf(msg, sizeof(msg), "S4SPEED:%d\n", servo_get_s4_speed());
+        print_fn(msg);
+        return;
+    }
+
+    if (strcmp(p, "s4_speed_get") == 0 || strcmp(p, "s4_speed") == 0) {
+        char msg[48];
+        snprintf(msg, sizeof(msg), "S4SPEED:%d\n", servo_get_s4_speed());
+        print_fn(msg);
+        return;
+    }
+
     if (strcmp(p, "claw_range_get") == 0) {
         int mn = 0, mx = 180;
         servo_get_claw_range(&mn, &mx);
@@ -648,6 +665,9 @@ void command_process(const char *cmd_line, command_print_fn_t print_fn) {
         char cmsg[48];
         snprintf(cmsg, sizeof(cmsg), "CLAW_RANGE:%d,%d\n", cmn, cmx);
         print_fn(cmsg);
+        char smsg[32];
+        snprintf(smsg, sizeof(smsg), "S4SPEED:%d\n", servo_get_s4_speed());
+        print_fn(smsg);
         return;
     }
 

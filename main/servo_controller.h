@@ -73,6 +73,10 @@ void servo_get_scissor_range(int *min_angle, int *max_angle);
 void servo_set_claw_range(int min_angle, int max_angle);
 void servo_get_claw_range(int *min_angle, int *max_angle);
 
+// Scissor lift (S4) maximum speed in degrees/second (saved to NVS, 5..400)
+void servo_set_s4_speed(int dps);
+int  servo_get_s4_speed(void);
+
 // Power / Attach / Detach controls
 void servo_detach(int idx);
 void servo_detach_all(void);
