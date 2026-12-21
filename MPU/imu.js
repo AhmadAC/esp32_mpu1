@@ -154,6 +154,7 @@ function handleImuLine(text) {
     imuCtrl.axes = [kv.er === "1", kv.ep === "1", kv.ey === "1"];
     imuCtrl.inv = [kv.ir === "1", kv.ip === "1", kv.iy === "1"];
     renderCtrlState();
+    restoreSavedImuPrefs();
     return true;
   }
   return false;
@@ -302,6 +303,7 @@ function onMpuGainCommit(val) {
   const g = parseFloat(val);
   if (!isFinite(g)) return;
   imuCtrl.gain = g;
+  if (typeof MPUStore !== "undefined") MPUStore.set("imuGain", g);
   sendCommand(`mpu_gain ${g.toFixed(2)} save`);
 }
 
@@ -313,12 +315,14 @@ function applyMpuControlFlag(on) {
 
 function toggleMpuAxis(i) {
   imuCtrl.axes[i] = !imuCtrl.axes[i];
+  if (typeof MPUStore !== "undefined") MPUStore.set("imuAxes", imuCtrl.axes.slice());
   renderCtrlState();
   sendMpuAxes();
 }
 
 function toggleMpuInvert(i) {
   imuCtrl.inv[i] = !imuCtrl.inv[i];
+  if (typeof MPUStore !== "undefined") MPUStore.set("imuInv", imuCtrl.inv.slice());
   renderCtrlState();
   sendCommand(`mpu_inv ${imuCtrl.inv.map(b => (b ? 1 : 0)).join(" ")}`);
 }
@@ -369,8 +373,39 @@ function buildAxisRows() {
   });
 }
 
+// After the board reports its MPU control settings, re-apply the ones you saved (once per connection).
+// "MPU control on/off" is deliberately NOT restored, so the arm never starts following the sensor by itself.
+function restoreSavedImuPrefs() {
+  if (typeof MPUStore === "undefined" || !MPUStore.once("imu")) return;
+  const sg = MPUStore.get("imuGain", null);
+  const sa = MPUStore.get("imuAxes", null);
+  const si = MPUStore.get("imuInv", null);
+  const ok3 = a => Array.isArray(a) && a.length === 3;
+  let changed = false;
+  if (typeof sg === "number" && isFinite(sg) && Math.abs(sg - imuCtrl.gain) > 0.004) {
+    imuCtrl.gain = sg;
+    sendCommand(`mpu_gain ${sg.toFixed(2)}`);
+    changed = true;
+  }
+  if (ok3(sa) && sa.some((v, i) => !!v !== imuCtrl.axes[i])) {
+    imuCtrl.axes = sa.map(Boolean);
+    sendMpuAxes();
+    changed = true;
+  }
+  if (ok3(si) && si.some((v, i) => !!v !== imuCtrl.inv[i])) {
+    imuCtrl.inv = si.map(Boolean);
+    sendCommand(`mpu_inv ${imuCtrl.inv.map(b => (b ? 1 : 0)).join(" ")}`);
+    changed = true;
+  }
+  if (changed) {
+    renderCtrlState();
+    appendLog("Config", "Restored saved MPU gain / axes / invert settings");
+  }
+}
+
 function setSceneMode(mode) {
   if (typeof Scene3D !== "undefined") Scene3D.setMode(mode);
+  if (typeof MPUStore !== "undefined" && typeof mode === "string") MPUStore.set("sceneMode", mode);
   const a = document.getElementById("seg-arm");
   const b = document.getElementById("seg-imu");
   if (a) a.className = "seg-btn" + (mode === "arm" ? " active" : "");
@@ -410,7 +445,7 @@ function initImuUI() {
   renderImuLinkBadge();
   renderCalProgress(-1);
   renderEspNowState();
-  setSceneMode("imu");
+  setSceneMode((typeof MPUStore !== "undefined" && MPUStore.get("sceneMode", "imu") === "arm") ? "arm" : "imu");
   if (typeof Scene3D !== "undefined") {
     Scene3D.init(document.getElementById("scene-canvas"));
   }

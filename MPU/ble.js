@@ -276,6 +276,7 @@ function onConnectedSuccess(name) {
   isProcessingQueue = false;
   rxLineBuffer = "";
   brownoutNotified = false;
+  if (typeof MPUStore !== "undefined") MPUStore.onConnected();
   document.getElementById("device-name").innerText = name;
   setUiState("Connected", "#10b981", "Disconnect");
   appendLog("BLE", `Connected to ${name}.`);
@@ -617,8 +618,8 @@ function handleIncomingBleData(rawText, sourceTag = "BLE") {
 
     if (text.startsWith("AUTO_IDLE:")) {
       const en = text.substring(10).trim() === "1";
-      if (typeof applyAutoIdleState === "function") {
-        applyAutoIdleState(en);
+      if (typeof applyReceivedAutoIdle === "function") {
+        applyReceivedAutoIdle(en);
       }
       return;
     }
@@ -700,8 +701,8 @@ function handleIncomingBleData(rawText, sourceTag = "BLE") {
         const e4Val = me4 ? (me4[1] === "1") : undefined;
         applyReceivedEnableStates(me1[1] === "1", me2[1] === "1", me3[1] === "1", e4Val);
       }
-      if (mIdle && typeof applyAutoIdleState === "function") {
-        applyAutoIdleState(mIdle[1] === "1");
+      if (mIdle && typeof applyReceivedAutoIdle === "function") {
+        applyReceivedAutoIdle(mIdle[1] === "1");
       }
       if (mMpuc && typeof applyMpuControlFlag === "function") {
         applyMpuControlFlag(mMpuc[1] === "1");

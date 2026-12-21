@@ -117,6 +117,15 @@ function initServoStorage() {
     if (!isNaN(storedSpeed)) liftSpeedDps = Math.max(10, Math.min(300, storedSpeed));
   } catch (e) {}
 
+  // Remembered GPIO pin mapping and auto-idle (see settings.js)
+  if (typeof MPUStore !== "undefined") {
+    const sp = MPUStore.get("pins", null);
+    if (Array.isArray(sp) && sp.length === 4 && sp.every(n => Number.isInteger(n) && n >= 0 && n <= 48)) {
+      servoPins = sp.slice();
+    }
+    autoIdleEnabled = !!MPUStore.get("autoIdle", false);
+  }
+
   applyReceivedLiftSpeed(liftSpeedDps);
   scissorPercent = angleToPercent(servoAngles[3], scissorMin, scissorMax);
   applyAutoIdleState(autoIdleEnabled);
@@ -461,6 +470,7 @@ function setTrimVisible(visible) {
 
 function toggleTrimPanel() {
   setTrimVisible(!isTrimVisible);
+  if (typeof MPUStore !== "undefined") MPUStore.set("trimVisible", isTrimVisible);
   showToast(isTrimVisible ? "Trim sliders shown" : "Trim sliders hidden", isTrimVisible ? "warn" : "info");
 }
 
@@ -501,6 +511,7 @@ function onOffsetSliderCommit(idx, val) {
 function toggleAutoIdle() {
   autoIdleEnabled = !autoIdleEnabled;
   applyAutoIdleState(autoIdleEnabled);
+  if (typeof MPUStore !== "undefined") MPUStore.set("autoIdle", autoIdleEnabled);
   sendCommand(`autoidle ${autoIdleEnabled ? "on" : "off"}`);
   showToast(autoIdleEnabled ? "Auto-Idle ON (relaxes after 3s)" : "Auto-Idle OFF (holds torque)", "info");
 }
@@ -1067,6 +1078,7 @@ function saveHardwarePins() {
 
   servoPins = [p1, p2, p3, p4];
   updatePinDisplay();
+  if (typeof MPUStore !== "undefined") MPUStore.set("pins", servoPins.slice());
   sendCommand(`pins ${p1} ${p2} ${p3} ${p4}`);
   appendLog("Config", `Saved Hardware Pins: S1=${p1}, S2=${p2}, S3=${p3}, S4=${p4}`);
   showToast(`Hardware pins applied: S1=${p1}, S2=${p2}, S3=${p3}, S4=${p4}`, "success");
@@ -1076,6 +1088,35 @@ function applyReceivedPins(p1, p2, p3, p4) {
   if (isNaN(p1) || isNaN(p2) || isNaN(p3) || isNaN(p4)) return;
   servoPins = [p1, p2, p3, p4];
   updatePinDisplay();
+
+  // The board reported its pins. If they differ from the ones you saved, push the saved ones (once per connection).
+  if (typeof MPUStore !== "undefined" && MPUStore.has("pins") && MPUStore.once("pins")) {
+    const saved = MPUStore.get("pins", null);
+    if (Array.isArray(saved) && saved.length === 4 && saved.some((v, i) => v !== servoPins[i])) {
+      servoPins = saved.slice();
+      updatePinDisplay();
+      sendCommand(`pins ${saved.join(" ")}`);
+      appendLog("Config", `Restored saved GPIO pins: ${saved.map((v, i) => `S${i + 1}=${v}`).join(", ")}`);
+      showToast("Restored your saved GPIO pins", "info");
+    }
+  }
+}
+
+// The board reported its auto-idle state. Keep your saved choice (pushed once per connection).
+function applyReceivedAutoIdle(enabled) {
+  if (typeof MPUStore !== "undefined" && MPUStore.has("autoIdle") && MPUStore.once("autoIdle")) {
+    const saved = !!MPUStore.get("autoIdle", false);
+    applyAutoIdleState(saved);
+    if (saved !== !!enabled) sendCommand(`autoidle ${saved ? "on" : "off"}`);
+    return;
+  }
+  applyAutoIdleState(enabled);
+}
+
+// Re-apply UI preferences that only live in the app (called once at start-up)
+function initSavedPrefs() {
+  if (typeof MPUStore === "undefined") return;
+  if (MPUStore.get("trimVisible", false)) setTrimVisible(true);
 }
 
 function applyReceivedAngles(s1, s2, s3, s4, forceSync = false) {

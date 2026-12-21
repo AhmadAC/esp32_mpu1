@@ -7,9 +7,12 @@ function handleSendCustom(e) {
   input.value = "";
 }
 
-window.addEventListener("DOMContentLoaded", () => {
+window.addEventListener("DOMContentLoaded", async () => {
+  // Restore saved settings (local storage + launcher copy) before any UI is built
+  try { await MPUStore.init(); } catch (e) {}
   initBackendUI();
   initServoStorage();
   initActionsStorage();
   initImuUI();
+  initSavedPrefs();
 });
